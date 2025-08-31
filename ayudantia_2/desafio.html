@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>TaskBoard Lite</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; background:#f6f8fa; color:#222; }
+    header { background:#0d6efd; color:#fff; padding:16px 20px; }
+    header h1 { margin:0; font-size:20px; }
+    main { max-width: 900px; margin: 20px auto; padding: 0 16px; }
+    .card { background:#fff; border:1px solid #e5e7eb; border-radius:8px; padding:12px; margin-bottom:12px; }
+    .row { display:flex; gap:8px; flex-wrap: wrap; }
+    .row > * { flex: 1 1 160px; }
+    label { display:block; font-size:12px; color:#555; margin-bottom:4px; }
+    input[type="text"], select, textarea {
+      width:100%; padding:8px; border:1px solid #d1d5db; border-radius:6px;
+    }
+    textarea { resize: vertical; min-height: 60px; }
+    button { background:#0d6efd; color:#fff; border:none; border-radius:6px; padding:8px 12px; cursor:pointer; }
+    button.secondary { background:#6b7280; }
+    button.danger { background:#dc2626; }
+    button:disabled { opacity:.6; cursor:not-allowed; }
+    .toolbar { display:flex; gap:8px; align-items:flex-end; margin: 12px 0; flex-wrap: wrap; }
+    .tasks { margin-top: 8px; }
+    .task { display:flex; gap:12px; align-items:flex-start; padding:10px; border:1px solid #e5e7eb; border-radius:8px; }
+    .task + .task { margin-top:8px; }
+    .task.done { background:#f0fdf4; border-color:#bbf7d0; }
+    .task-head { display:flex; gap:8px; align-items:center; }
+    .badge { font-size:11px; padding:2px 6px; border-radius:999px; border:1px solid #e5e7eb; }
+    .prio-alta { color:#b91c1c; border-color:#fecaca; background:#fee2e2; }
+    .prio-media { color:#92400e; border-color:#fed7aa; background:#ffedd5; }
+    .prio-baja { color:#065f46; border-color:#a7f3d0; background:#d1fae5; }
+    .grow { flex:1; }
+    .muted { color:#6b7280; font-size: 13px; }
+    .actions { display:flex; gap:6px; }
+    .counters { font-size:14px; color:#374151; margin: 6px 0; }
+    .error { color:#b91c1c; font-size:13px; }
+  </style>
+</head>
+<body>
+  <header><h1>TaskBoard Lite — JS DOM + Eventos + Storage</h1></header>
+  <main>
+    <!-- Crear tarea -->
+    <div class="card">
+      <h2 style="margin:0 0 8px 0;">Nueva tarea</h2>
+      <div class="row">
+        <div>
+          <label>Título *</label>
+          <input id="titulo" type="text" placeholder="Ej: Estudiar JS eventos" />
+        </div>
+        <div>
+          <label>Categoría</label>
+          <select id="categoria">
+            <option>Estudio</option>
+            <option>Trabajo</option>
+            <option>Personal</option>
+          </select>
+        </div>
+        <div>
+          <label>Prioridad</label>
+          <select id="prioridad">
+            <option>Media</option>
+            <option>Alta</option>
+            <option>Baja</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <div class="grow">
+          <label>Descripción</label>
+          <textarea id="descripcion" placeholder="Opcional"></textarea>
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px; align-items:center;">
+        <div class="grow"><span id="msg" class="error"></span></div>
+        <div><button id="crear">Agregar tarea</button></div>
+      </div>
+    </div>
+
+    <!-- Filtros y búsqueda -->
+    <div class="toolbar">
+      <div>
+        <label>Filtrar categoría</label>
+        <select id="filtroCategoria">
+          <option value="Todas">Todas</option>
+          <option value="Estudio">Estudio</option>
+          <option value="Trabajo">Trabajo</option>
+          <option value="Personal">Personal</option>
+        </select>
+      </div>
+      <div>
+        <label>Estado</label>
+        <select id="filtroEstado">
+          <option value="Todas">Todas</option>
+          <option value="Pendientes">Pendientes</option>
+          <option value="Completadas">Completadas</option>
+        </select>
+      </div>
+      <div class="grow">
+        <label>Buscar por título</label>
+        <input id="busqueda" type="text" placeholder="Escribe para filtrar..." />
+      </div>
+      <button id="limpiar" class="secondary">Limpiar filtros</button>
+    </div>
+
+    <!-- Contadores -->
+    <div class="counters" id="counters">Pendientes: 0 · Completadas: 0 · Total: 0</div>
+
+    <!-- Lista de tareas -->
+    <div class="tasks" id="tasks"></div>
+  </main>
+
+  <script>
+    // --------- Estado y utilidades ---------
+    const KEY = 'taskboard';
+    let tareas = cargar() || [];
+
+    function guardar(){ localStorage.setItem(KEY, JSON.stringify(tareas)); }
+    function cargar(){ try { return JSON.parse(localStorage.getItem(KEY)); } catch { return []; } }
+
+    function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+
+    // --------- DOM refs ---------
+    const $titulo = document.getElementById('titulo');
+    const $categoria = document.getElementById('categoria');
+    const $prioridad = document.getElementById('prioridad');
+    const $descripcion = document.getElementById('descripcion');
+    const $crear = document.getElementById('crear');
+    const $msg = document.getElementById('msg');
+
+    const $fCat = document.getElementById('filtroCategoria');
+    const $fEst = document.getElementById('filtroEstado');
+    const $busq = document.getElementById('busqueda');
+    const $limpiar = document.getElementById('limpiar');
+
+    const $tasks = document.getElementById('tasks');
+    const $counters = document.getElementById('counters');
+
+    // --------- Crear tarea ---------
+    $crear.addEventListener('click', () => {
+      const titulo = $titulo.value.trim();
+      if(!titulo){ $msg.textContent = 'El título es obligatorio.'; $titulo.focus(); return; }
+      $msg.textContent = '';
+
+      const tarea = {
+        id: uid(),
+        titulo,
+        descripcion: $descripcion.value.trim(),
+        categoria: $categoria.value,
+        prioridad: $prioridad.value,
+        done: false,
+        createdAt: new Date().toISOString()
+      };
+      tareas.push(tarea);
+      guardar();
+      limpiarFormulario();
+      render();
+    });
+
+    function limpiarFormulario(){
+      $titulo.value = '';
+      $descripcion.value = '';
+      $categoria.value = 'Estudio';
+      $prioridad.value = 'Media';
+      $titulo.focus();
+    }
+
+    // --------- Filtros / búsqueda ---------
+    [$fCat, $fEst, $busq].forEach(el => el.addEventListener('input', render));
+    $limpiar.addEventListener('click', () => {
+      $fCat.value = 'Todas';
+      $fEst.value = 'Todas';
+      $busq.value = '';
+      render();
+    });
+
+    // --------- Render ---------
+    function render(){
+      const term = $busq.value.trim().toLowerCase();
+      let lista = tareas.slice();
+
+      if($fCat.value !== 'Todas') lista = lista.filter(t => t.categoria === $fCat.value);
+      if($fEst.value !== 'Todas') lista = lista.filter(t => $fEst.value === 'Completadas' ? t.done : !t.done);
+      if(term) lista = lista.filter(t => t.titulo.toLowerCase().includes(term));
+
+      $tasks.innerHTML = lista.map(t => cardHTML(t)).join('');
+      actualizarContadores(lista);
+    }
+
+    function badgePrio(p){
+      if(p === 'Alta') return 'badge prio-alta';
+      if(p === 'Media') return 'badge prio-media';
+      return 'badge prio-baja';
+    }
+
+    function cardHTML(t){
+      return `
+        <div class="task ${t.done ? 'done' : ''}" data-id="${t.id}">
+          <input type="checkbox" class="toggle" ${t.done ? 'checked' : ''} />
+          <div class="grow">
+            <div class="task-head">
+              <strong class="titulo" contenteditable="true">${escapeHTML(t.titulo)}</strong>
+              <span class="badge">${t.categoria}</span>
+              <span class="${badgePrio(t.prioridad)}">${t.prioridad}</span>
+            </div>
+            ${t.descripcion ? `<div class="muted" contenteditable="true">${escapeHTML(t.descripcion)}</div>` : `<div class="muted" contenteditable="true" data-placeholder="Agregar descripción..."></div>`}
+          </div>
+          <div class="actions">
+            <button class="secondary editar">Guardar</button>
+            <button class="danger eliminar">Eliminar</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function escapeHTML(s){
+      return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function actualizarContadores(listaVisible){
+      const total = listaVisible.length;
+      const comp = listaVisible.filter(t => t.done).length;
+      const pend = total - comp;
+      $counters.textContent = `Pendientes: ${pend} · Completadas: ${comp} · Total: ${total}`;
+    }
+
+    // --------- Delegación de eventos en la lista ---------
+    $tasks.addEventListener('click', (e) => {
+      const card = e.target.closest('.task');
+      if(!card) return;
+      const id = card.dataset.id;
+      const t = tareas.find(x => x.id === id);
+      if(!t) return;
+
+      // toggle
+      if(e.target.classList.contains('toggle')){
+        t.done = e.target.checked;
+        guardar(); render(); return;
+      }
+      // eliminar
+      if(e.target.classList.contains('eliminar')){
+        if(confirm('¿Eliminar tarea?')){
+          tareas = tareas.filter(x => x.id !== id);
+          guardar(); render();
+        }
+        return;
+      }
+      // editar (guardar cambios inline)
+      if(e.target.classList.contains('editar')){
+        const tituloEl = card.querySelector('.titulo');
+        const descrEl = card.querySelector('.muted');
+        const nuevoTitulo = tituloEl.textContent.trim();
+        if(!nuevoTitulo){ alert('El título no puede quedar vacío.'); return; }
+        t.titulo = nuevoTitulo;
+        t.descripcion = descrEl.textContent.trim();
+        guardar(); render();
+      }
+    });
+
+    // Render inicial
+    render();
+  </script>
+</body>
+</html>
